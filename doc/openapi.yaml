@@ -585,7 +585,7 @@ paths:
       tags:
       - Instituição
       summary: Adiciona uma nova instituição
-      description: Endpoint para enviar os dados de uma instituição a ser cadastrada
+      description: Endpoint para enviar os dados de uma instituição a ser cadastrada. O campo horarios é obrigatório.
       security: []
       requestBody:
         description: JSON contendo os dados de uma instituição
@@ -645,7 +645,7 @@ paths:
           type: integer
           format: int64
       requestBody:
-        description: Dados para atualizar uma instituição
+        description: Dados para atualizar uma instituição. O campo horarios é opcional; se omitido, os horários atuais são preservados.
         required: true
         content:
           application/json:
@@ -2772,7 +2772,6 @@ components:
       - senha
       - cnpj
       - id_coleta
-      - horarios
       properties:
         id:
           type: integer
