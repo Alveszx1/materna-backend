@@ -63,7 +63,7 @@ const updateDataConclusaoJornadaDoacao = async function (id, dataConclusao) {
         if (vinculos.length === 0) {
             return { status: "nao_encontrado" }
         }
-        if (vinculos[0].is_repetivel) {
+        if (Number(vinculos[0].is_repetivel) === 1) {
             return { status: "etapa_repetivel" }
         }
 

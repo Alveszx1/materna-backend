@@ -108,7 +108,7 @@ const atualizarDataConclusao = async function (id, dados, contentType) {
     const regexData = /^\d{4}-\d{2}-\d{2}$/
 
     try {
-        if (String(contentType).toUpperCase() != "APPLICATION/JSON") {
+        if (!String(contentType).toUpperCase().includes("APPLICATION/JSON")) {
             return customMessage.ERROR_CONTENT_TYPE
         }
 
