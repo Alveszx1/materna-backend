@@ -103,7 +103,11 @@ create table tbl_instituicao(
     nome 		        varchar (100)           not null,
     cnpj 		        varchar (30)            not null,
     email            	varchar(255)            not null,
+<<<<<<< HEAD
     foto                varchar(255)            		,
+=======
+    foto                varchar(255),
+>>>>>>> 558d8b944fd3f99115da3ff8ddd5f2b4daeb27d5
 
     id_coleta           int                     not null,
     id_endereco         int                     not null,

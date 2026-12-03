@@ -3253,6 +3253,11 @@ components:
         id_agendamento:
           type: integer
           example: 10
+        id_vinculo:
+          type: integer
+          nullable: true
+          description: ID do registro em tbl_jornada_doacao associado ao agendamento; null quando não identificável
+          example: 123
         data_agendamento:
           type: string
           format: date

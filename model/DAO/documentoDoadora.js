@@ -93,18 +93,24 @@ const recusarDocumentoDoadora = async function (idDocumento, motivoRecusa) {
 
 const aceitarDocumentoDoadora = async function (idDocumento) {
     try {
-        await knexConection.raw(
-            "CALL procaceitardocumentodoadora(?)",
+        const [documentos] = await knexConection.raw(
+            "SELECT id FROM tbl_documento_doadora WHERE id = ?",
             [idDocumento]
         )
 
-        return true
-    } catch (error) {
-        if (error.sqlState == "45000" &&
-            error.sqlMessage == "Documento nao encontrado.") {
+        if (documentos.length === 0) {
             return null
         }
 
+        await knexConection.raw(`
+            UPDATE tbl_documento_doadora
+            SET id_status_documento = 2,
+                motivo_recusa = ''
+            WHERE id = ?
+        `, [idDocumento])
+
+        return true
+    } catch (error) {
         console.error("Erro ao aceitar documento da doadora:", error)
         return false
     }
