@@ -3,29 +3,51 @@ const definirLatitudeLongitudePorCEP = async function (cep) {
         const cepLimpo = String(cep).replace(/\D/g, "");
 
         if (cepLimpo.length !== 8) {
+            console.log("CEP inválido: quantidade de números incorreta.");
             return false;
         }
 
-        const resposta = await fetch(
-            `https://brasilapi.com.br/api/cep/v2/${cepLimpo}`
+        // Consulta ViaCEP
+        const respostaCEP = await fetch(
+            `https://viacep.com.br/ws/${cepLimpo}/json/`
         );
 
-        if (!resposta.ok) {
+        const dadosCEP = await respostaCEP.json();
+
+        if (!respostaCEP.ok || dadosCEP.erro) {
+            console.log("Erro na consulta ViaCEP.");
             return false;
         }
 
-        const dados = await resposta.json();
-        const latitude = dados.location?.coordinates?.latitude;
-        const longitude = dados.location?.coordinates?.longitude;
+        const endereco = [
+            dadosCEP.logradouro,
+            dadosCEP.bairro,
+            dadosCEP.localidade,
+            dadosCEP.uf,
+            "Brasil"
+        ].filter(Boolean).join(", ");
 
-        if (latitude == null || longitude == null) {
+        // Consulta Nominatim
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(endereco)}`;
+
+        const respostaGeo = await fetch(url, {
+            headers: {
+                "User-Agent": "Materna/1.0 (aplicacao institucional)"
+            }
+        });
+
+        const dadosGeo = await respostaGeo.json();
+
+        if (!respostaGeo.ok || !dadosGeo.length) {
+            console.log("Não foi possível localizar as coordenadas.");
             return false;
         }
 
         return {
-            latitude: Number(latitude),
-            longitude: Number(longitude)
+            latitude: Number(dadosGeo[0].lat),
+            longitude: Number(dadosGeo[0].lon)
         };
+
     } catch (error) {
         console.error("Erro ao buscar coordenadas:", error);
         return false;

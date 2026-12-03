@@ -1,7 +1,8 @@
+
 create database db_tech_bridge_materna;
 
 use db_tech_bridge_materna;
-
+SELECT * FROM tbl_funcionario;
 #ENDERECO
 ########################################################################################
 
@@ -242,7 +243,7 @@ create table tbl_etapa(
     titulo 		            varchar(100)            not null,
     descricao               text                    not null,
     ordem                   int                     not null, 
-    documento		        varchar(255),               
+    documento		        varchar(255),               -- posição na jornada
     is_repetivel            boolean                 not null default false,  -- true na última etapa
     is_agendavel            boolean                 not null,
     is_obrigatorio          boolean                 not null,
@@ -259,28 +260,58 @@ create table tbl_etapa(
 
 );
 
-#CRIAÇÃO DA TABELA jornada doacao
-create table tbl_jornada_doacao(
-	id 			            int                     not null primary key auto_increment,
-    ciclo                   int                     not null,
-    data_conclusao          date,
 
-    id_etapa                int                     not null,
-    id_doadora              int                     not null,
+
+
+
+
+#CRIAÇÃO DA TABELA ciclo
+create table tbl_ciclo(
+	id 			          int                      not null primary key auto_increment,
+    numero_ciclo          int                      not null,
+    is_concluido	      boolean                  not null,
+
+    id_jornada            int                      not null,
+    id_doadora            int                      not null,
+
 
     #fazer relacao entre duas tabelas 
-    constraint			FK_ETAPA_JORNADADOACAO        # nome do relacionamento
-    foreign key			(id_etapa)    		          # quem sera a FK na tabela
-    references			tbl_etapa(id),		          # de onde vem a FK
+    constraint			FK_JORNADA_CICLO          # nome do relacionamento
+    foreign key			(id_jornada)    		  # quem sera a FK natabla FK(foren key)
+    references			tbl_jornada(id),		  # de onde vem a FK
 
-    #fazer relacao entre duas tabelas 
-    constraint			FK_DOADORA_JORNADADOACAO      # nome do relacionamento
-    foreign key			(id_doadora)    		      # quem sera a FK na tabela
-    references			tbl_doadora(id)		          # de onde vem a FK
 
+	#fazer relacao entre duas tabelas 
+    constraint			FK_DOADORA_CICLO       # nome do relacionamento
+    foreign key			(id_doadora)    		  # quem sera a FK natabla FK(foren key)
+    references			tbl_doadora(id)		  # de onde vem a FK
 );
 
+
+#CRIAÇÃO DA TABELA etapa ciclo
+create table tbl_etapa_ciclo(
+	id 			        int                     not null primary key auto_increment,
+    data_conclusao 		date                    null,
+    
+    id_etapa            int                     not null,
+    id_ciclo            int                     not null,
+
+
+    #fazer relacao entre duas tabelas 
+    constraint			FK_ETAPA_ETAPACICLO       # nome do relacionamento
+    foreign key			(id_etapa)    		  # quem sera a FK natabla FK(foren key)
+    references			tbl_etapa(id),		  # de onde vem a FK
+
+
+	#fazer relacao entre duas tabelas 
+    constraint			FK_CICLO_ETAPACICLO       # nome do relacionamento
+    foreign key			(id_ciclo)    		  # quem sera a FK natabla FK(foren key)
+    references			tbl_ciclo(id)		  # de onde vem a FK
+);
+
+
 ##############
+
 
 #CRIAÇÃO DA TABELA cadastro horario
 create table tbl_cadastro_horario(
@@ -310,16 +341,16 @@ create table tbl_agendamento(
 	id 			    int                     not null primary key auto_increment,
   
     
-	id_jornada_doacao 						  int                     not null,
+	id_ciclo  						  int                     not null,
     id_cadastro_horario				  int                     not null,
     id_status_agendamento			  int                     not null,
 
 
 
 	#fazer relacao entre duas tabelas 
-    constraint			FK_JORNADADOACAO_AGENDAMENTO          # nome do relacionamento
-    foreign key			(id_jornada_doacao)    		  # quem sera a FK natabla FK(foren key)
-    references			tbl_jornada_doacao(id),		  # de onde vem a FK
+    constraint			FK_CICLO_AGENDAMENTO      # nome do relacionamento
+    foreign key			(id_ciclo)    		  # quem sera a FK natabla FK(foren key)
+    references			tbl_ciclo(id),		  # de onde vem a FK
     
     #fazer relacao entre duas tabelas 
     constraint			FK_CADASTROHORARIO_AGENDAMENTO      # nome do relacionamento
@@ -335,21 +366,26 @@ create table tbl_agendamento(
 );
 
 
+
+
+
+
+
 #CRIAÇÃO DA TABELA documento doadora
 create table tbl_documento_doadora(
 	id 			            int                     not null primary key auto_increment,
     documento		        varchar(255)             not null,
     motivo_recusa		    varchar(255)             not null,
     
-    id_jornada_doacao       int                     not null,
+    id_etapa_ciclo          int                     not null,
     id_doadora              int                     not null,
 
 
 
     #fazer relacao entre duas tabelas 
-    constraint			FK_JORNADADOACAO_DOCUMENTODOADORA       # nome do relacionamento
-    foreign key			(id_jornada_doacao)    		            # quem sera a FK natabla FK(foren key)
-    references			tbl_jornada_doacao(id),		             # de onde vem a FK
+    constraint			FK_ETAPACICLO_DOCUMENTODOADORA       # nome do relacionamento
+    foreign key			(id_etapa_ciclo)    		  # quem sera a FK natabla FK(foren key)
+    references			tbl_etapa_ciclo(id),		  # de onde vem a FK
     
      #fazer relacao entre duas tabelas 
     constraint			FK_DOADORA_DOCUMENTODOADORA       # nome do relacionamento
@@ -358,7 +394,10 @@ create table tbl_documento_doadora(
 
 );
 
-DROP PROCEDURE IF EXISTS proccadastrarfuncionario;
+
+# CADASTRA DOADORA
+
+DROP PROCEDURE IF EXISTS proccadastrardoadora;
 
 DELIMITER $$
 
@@ -1239,337 +1278,6 @@ END$$
 
 DELIMITER ;
 
+CALL proccadastrarhorario('2026-11-10', '14:30:00', 1);
+
 select * from tbl_etapa;
-
-###################
-DELIMITER $$
-
-	CREATE PROCEDURE procvincularetapadoadora (
-		IN  p_id_doadora        INT,
-		IN  p_id_etapa          INT,
-
-		# Retorno: id da linha criada em tbl_jornada_doacao
-		OUT p_id_jornada_doacao INT
-	)
-	BEGIN
-		DECLARE v_is_repetivel  BOOLEAN;
-		DECLARE v_ciclo         INT DEFAULT 1;
-		DECLARE v_ultimo_ciclo  INT;
-		DECLARE v_ultima_concl  DATE;
-
-		# Se qualquer erro acontecer, desfaz tudo
-		DECLARE EXIT HANDLER FOR SQLEXCEPTION
-		BEGIN
-			ROLLBACK;
-			RESIGNAL;
-		END;
-
-		# Doadora existe?
-		IF NOT EXISTS (SELECT 1 FROM tbl_doadora WHERE id = p_id_doadora) THEN
-			SIGNAL SQLSTATE '45000'
-			SET MESSAGE_TEXT = 'Erro: doadora nao encontrada.';
-		END IF;
-
-		# Etapa existe?
-		SELECT is_repetivel INTO v_is_repetivel
-		FROM tbl_etapa
-		WHERE id = p_id_etapa;
-
-		IF v_is_repetivel IS NULL THEN
-			SIGNAL SQLSTATE '45000'
-			SET MESSAGE_TEXT = 'Erro: etapa nao encontrada.';
-		END IF;
-
-		START TRANSACTION;
-
-		# Ja existe ligacao dessa doadora com essa etapa? (pega o ultimo ciclo)
-		SELECT ciclo, data_conclusao
-		INTO   v_ultimo_ciclo, v_ultima_concl
-		FROM tbl_jornada_doacao
-		WHERE id_doadora = p_id_doadora
-		  AND id_etapa   = p_id_etapa
-		ORDER BY ciclo DESC
-		LIMIT 1
-		FOR UPDATE;
-
-		IF v_ultimo_ciclo IS NOT NULL THEN
-
-			# Etapa normal: so pode ser ligada uma vez
-			IF v_is_repetivel = FALSE THEN
-				SIGNAL SQLSTATE '45000'
-				SET MESSAGE_TEXT = 'Erro: a doadora ja esta ligada a esta etapa.';
-			END IF;
-
-			# Etapa repetivel: so abre novo ciclo se o anterior foi concluido
-			IF v_ultima_concl IS NULL THEN
-				SIGNAL SQLSTATE '45000'
-				SET MESSAGE_TEXT = 'Erro: o ciclo atual desta etapa ainda nao foi concluido.';
-			END IF;
-
-			SET v_ciclo = v_ultimo_ciclo + 1;
-		END IF;
-
-		INSERT INTO tbl_jornada_doacao (ciclo, data_conclusao, id_etapa, id_doadora)
-		VALUES (v_ciclo, NULL, p_id_etapa, p_id_doadora);
-
-		SET p_id_jornada_doacao = LAST_INSERT_ID();
-
-		COMMIT;
-	END$$
-
-	DELIMITER ;
-    
-    
-#######################################################
-INSERT INTO tbl_status_agendamento (status) VALUES
-('Pendente'),
-('Aceito'),
-('Recusado'),
-('Cancelado');
-
-alter table tbl_cadastro_horario
-    add column disponivel boolean not null default true;
-
-
-DROP PROCEDURE IF EXISTS procagendar;
-
-DELIMITER $$
-
-CREATE PROCEDURE procagendar (
-    IN  p_id_cadastro_horario   INT,
-    IN  p_id_jornada_doacao     INT,
-    IN  p_id_status_agendamento INT,
-
-    # Retorno: id do agendamento criado
-    OUT p_id_agendamento        INT
-)
-BEGIN
-    DECLARE v_is_agendavel  BOOLEAN;
-    DECLARE v_disponivel    BOOLEAN;
-
-    # Se qualquer erro acontecer, desfaz tudo
-    DECLARE EXIT HANDLER FOR SQLEXCEPTION
-    BEGIN
-        ROLLBACK;
-        RESIGNAL;
-    END;
-
-    START TRANSACTION;
-
-    # A etapa da doadora e agendavel?
-    SELECT e.is_agendavel
-    INTO   v_is_agendavel
-    FROM tbl_jornada_doacao jd
-    JOIN tbl_etapa e ON e.id = jd.id_etapa
-    WHERE jd.id = p_id_jornada_doacao;
-
-    IF v_is_agendavel IS NULL THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Erro: registro da jornada nao encontrado.';
-    END IF;
-
-    IF v_is_agendavel = FALSE THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Erro: esta etapa nao permite agendamento.';
-    END IF;
-
-    # O horario existe e esta disponivel?
-    SELECT disponivel
-    INTO   v_disponivel
-    FROM tbl_cadastro_horario
-    WHERE id = p_id_cadastro_horario
-    FOR UPDATE;
-
-    IF v_disponivel IS NULL THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Erro: horario nao encontrado.';
-    END IF;
-
-    IF v_disponivel = FALSE THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Erro: este horario nao esta disponivel.';
-    END IF;
-
-    # AGENDAMENTO
-    INSERT INTO tbl_agendamento
-        (id_jornada_doacao, id_cadastro_horario, id_status_agendamento)
-    VALUES
-        (p_id_jornada_doacao, p_id_cadastro_horario, p_id_status_agendamento);
-
-    SET p_id_agendamento = LAST_INSERT_ID();
-
-    COMMIT;
-
-    # Retorno de sucesso
-    SELECT 200 AS codigo,
-           'Agendamento realizado com sucesso' AS mensagem,
-           p_id_agendamento AS id_agendamento;
-END$$
-
-DELIMITER ;
-
-DROP PROCEDURE IF EXISTS procatualizaragendamento;
-
-DELIMITER $$
-
-CREATE PROCEDURE procatualizaragendamento (
-    IN p_id_agendamento         INT,
-    IN p_id_status_agendamento  INT,
-    IN p_id_doadora             INT
-)
-BEGIN
-    DECLARE v_id_cadastro_horario INT;
-    DECLARE v_id_status_atual     INT;
-    DECLARE v_id_doadora_agendamento INT;
-    DECLARE v_disponivel          BOOLEAN;
-
-    # Ids dos status (Pendente = 1, Aceito = 2, Recusado = 3)
-    DECLARE v_id_status_pendente  INT DEFAULT 1;
-    DECLARE v_id_status_aceito    INT DEFAULT 2;
-    DECLARE v_id_status_recusado  INT DEFAULT 3;
-    DECLARE v_id_status_cancelado INT DEFAULT 4;
-
-    # Se qualquer erro acontecer, desfaz tudo
-    DECLARE EXIT HANDLER FOR SQLEXCEPTION
-    BEGIN
-        ROLLBACK;
-        RESIGNAL;
-    END;
-
-    # Aceita transições para Aceito, Recusado ou Cancelado
-    IF p_id_status_agendamento NOT IN (
-        v_id_status_aceito,
-        v_id_status_recusado,
-        v_id_status_cancelado
-    ) THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Erro: o status deve ser Aceito, Recusado ou Cancelado.';
-    END IF;
-
-    START TRANSACTION;
-
-    # Busca o agendamento (trava a linha)
-    SELECT ag.id_cadastro_horario, ag.id_status_agendamento, jd.id_doadora
-    INTO   v_id_cadastro_horario, v_id_status_atual, v_id_doadora_agendamento
-    FROM tbl_agendamento AS ag
-    INNER JOIN tbl_jornada_doacao AS jd
-        ON jd.id = ag.id_jornada_doacao
-    WHERE ag.id = p_id_agendamento
-    FOR UPDATE;
-
-    IF v_id_cadastro_horario IS NULL THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Erro: agendamento nao encontrado.';
-    END IF;
-
-    IF p_id_status_agendamento = v_id_status_aceito THEN
-
-        # Aceite e recusa so podem ocorrer enquanto o agendamento estiver pendente
-        IF v_id_status_atual <> v_id_status_pendente THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Erro: so e possivel alterar agendamentos pendentes.';
-        END IF;
-
-        # Trava o horario e confere se ainda esta disponivel
-        SELECT disponivel INTO v_disponivel
-        FROM tbl_cadastro_horario
-        WHERE id = v_id_cadastro_horario
-        FOR UPDATE;
-
-        IF v_disponivel = FALSE THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Erro: este horario nao esta mais disponivel.';
-        END IF;
-
-        # Aceita e deixa o horario indisponivel
-        UPDATE tbl_agendamento
-        SET id_status_agendamento = v_id_status_aceito
-        WHERE id = p_id_agendamento;
-
-        UPDATE tbl_cadastro_horario
-        SET disponivel = FALSE
-        WHERE id = v_id_cadastro_horario;
-
-    ELSEIF p_id_status_agendamento = v_id_status_recusado THEN
-
-        IF v_id_status_atual <> v_id_status_pendente THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Erro: so e possivel alterar agendamentos pendentes.';
-        END IF;
-
-        # Recusa (o horario continua disponivel)
-        UPDATE tbl_agendamento
-        SET id_status_agendamento = v_id_status_recusado
-        WHERE id = p_id_agendamento;
-
-    ELSE
-
-        IF p_id_doadora IS NULL OR p_id_doadora <> v_id_doadora_agendamento THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Erro: agendamento nao encontrado.';
-        END IF;
-
-        IF v_id_status_atual NOT IN (v_id_status_pendente, v_id_status_aceito) THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Erro: somente agendamentos pendentes ou aceitos podem ser cancelados.';
-        END IF;
-
-        UPDATE tbl_agendamento
-        SET id_status_agendamento = v_id_status_cancelado
-        WHERE id = p_id_agendamento;
-
-        IF v_id_status_atual = v_id_status_aceito THEN
-            UPDATE tbl_cadastro_horario
-            SET disponivel = TRUE
-            WHERE id = v_id_cadastro_horario;
-        END IF;
-
-    END IF;
-
-    COMMIT;
-
-    # Retorno de sucesso
-    SELECT 200 AS codigo,
-           'Agendamento atualizado com sucesso' AS mensagem,
-           p_id_agendamento AS id_agendamento;
-END$$
-
-DELIMITER ;
-
-
-CALL procatualizaragendamento(1, 2, NULL);
-
-SELECT id, id_status_agendamento FROM tbl_agendamento WHERE id = 1;
-SELECT id, disponivel FROM tbl_cadastro_horario;
-
-SELECT id, id_cadastro_horario FROM tbl_agendamento;
-
-
-SELECT
-    i.id,
-    i.nome,
-    i.foto,
-    e_inst.logradouro,
-    e_inst.numero,
-    e_inst.bairro,
-    t.tipo AS tipo_coleta,
-    ROUND(
-        ST_Distance_Sphere(
-            POINT(e_inst.longitude, e_inst.latitude),
-            POINT(e_doa.longitude, e_doa.latitude)
-        ) / 1000, 1
-    ) AS distancia_km
-FROM tbl_doadora d
-JOIN tbl_endereco e_doa   ON e_doa.id = d.id_endereco
-JOIN tbl_instituicao i
-JOIN tbl_endereco e_inst  ON e_inst.id = i.id_endereco
-JOIN tbl_tipo_coleta t    ON t.id = i.id_coleta
-WHERE d.id = 1   -- id da doadora logada
-ORDER BY distancia_km ASC
-LIMIT 3;
-
-select * from tbl_doadora,
-select * from tbl_endereco,
-
-
-
