@@ -271,6 +271,7 @@ create table tbl_etapa(
 create table tbl_jornada_doacao(
 	id 			            int                     not null primary key auto_increment,
     ciclo                   int                     not null,
+    id_execucao             int                     not null default 1,
 
     data_conclusao          date,
     encerrado               boolean                 not null default false,
@@ -964,6 +965,7 @@ DELIMITER $$
         DECLARE v_id_doadora INT;
         DECLARE v_ordem INT;
         DECLARE v_is_repetivel BOOLEAN;
+        DECLARE v_id_execucao INT DEFAULT 0;
         DECLARE v_id_existente INT DEFAULT NULL;
         DECLARE v_etapas_anteriores_pendentes INT DEFAULT 0;
 
@@ -1006,6 +1008,27 @@ DELIMITER $$
         FROM tbl_etapa
         WHERE id = p_id_etapa;
 
+        SELECT COALESCE(MAX(id_execucao), 0)
+        INTO v_id_execucao
+        FROM tbl_jornada_doacao
+        WHERE id_doadora = p_id_doadora
+          AND id_instituicao = p_id_instituicao
+          AND id_jornada = p_id_jornada;
+
+        IF v_id_execucao = 0 THEN
+            SET v_id_execucao = 1;
+        ELSEIF NOT EXISTS (
+            SELECT 1
+            FROM tbl_jornada_doacao
+            WHERE id_doadora = p_id_doadora
+              AND id_instituicao = p_id_instituicao
+              AND id_jornada = p_id_jornada
+              AND id_execucao = v_id_execucao
+              AND encerrado = FALSE
+        ) THEN
+            SET v_id_execucao = v_id_execucao + 1;
+        END IF;
+
         SELECT MAX(id)
         INTO v_id_existente
         FROM tbl_jornada_doacao
@@ -1013,6 +1036,7 @@ DELIMITER $$
           AND id_etapa = p_id_etapa
           AND id_instituicao = p_id_instituicao
           AND id_jornada = p_id_jornada
+          AND id_execucao = v_id_execucao
           AND encerrado = FALSE
           AND (v_is_repetivel = TRUE OR data_conclusao IS NULL);
 
@@ -1030,6 +1054,7 @@ DELIMITER $$
                   AND id_etapa = p_id_etapa
                   AND id_instituicao = p_id_instituicao
                   AND id_jornada = p_id_jornada
+                  AND id_execucao = v_id_execucao
             ) THEN
                 SIGNAL SQLSTATE '45000'
                 SET MESSAGE_TEXT = 'Erro: a doadora ja concluiu ou encerrou esta etapa.';
@@ -1050,6 +1075,7 @@ DELIMITER $$
                   AND vinculo_anterior.id_etapa = anterior.id
                   AND vinculo_anterior.id_instituicao = p_id_instituicao
                   AND vinculo_anterior.id_jornada = p_id_jornada
+                  AND vinculo_anterior.id_execucao = v_id_execucao
                   AND (
                     (anterior.is_repetivel = TRUE AND vinculo_anterior.encerrado = TRUE)
                     OR (
@@ -1066,9 +1092,9 @@ DELIMITER $$
             END IF;
 
             INSERT INTO tbl_jornada_doacao
-                (ciclo, data_conclusao, id_etapa, id_doadora, id_instituicao, id_jornada)
+                (ciclo, data_conclusao, id_etapa, id_doadora, id_instituicao, id_jornada, id_execucao)
             VALUES
-                (IF(v_is_repetivel, 0, 1), NULL, p_id_etapa, p_id_doadora, p_id_instituicao, p_id_jornada);
+                (IF(v_is_repetivel, 0, 1), NULL, p_id_etapa, p_id_doadora, p_id_instituicao, p_id_jornada, v_id_execucao);
 
             SET p_id_jornada_doacao = LAST_INSERT_ID();
         END IF;
@@ -1094,7 +1120,6 @@ CREATE PROCEDURE procagendar (
 )
 BEGIN
     DECLARE v_is_agendavel  BOOLEAN;
-    DECLARE v_is_repetivel  BOOLEAN;
     DECLARE v_data_conclusao DATE;
     DECLARE v_encerrado     BOOLEAN;
     DECLARE v_id_etapa      INT;
@@ -1115,8 +1140,8 @@ BEGIN
         SET MESSAGE_TEXT = 'Erro: novos agendamentos devem iniciar como pendentes.';
     END IF;
 
-    SELECT e.is_agendavel, e.is_repetivel, jd.data_conclusao, jd.encerrado, jd.id_etapa
-    INTO v_is_agendavel, v_is_repetivel, v_data_conclusao, v_encerrado, v_id_etapa
+    SELECT e.is_agendavel, jd.data_conclusao, jd.encerrado, jd.id_etapa
+    INTO v_is_agendavel, v_data_conclusao, v_encerrado, v_id_etapa
     FROM tbl_jornada_doacao jd
     JOIN tbl_etapa e ON e.id = jd.id_etapa
     WHERE jd.id = p_id_jornada_doacao
@@ -1130,11 +1155,6 @@ BEGIN
     IF v_is_agendavel = FALSE THEN
         SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT = 'Erro: esta etapa nao permite agendamento.';
-    END IF;
-
-    IF v_is_repetivel = TRUE THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Erro: etapas agendaveis devem ser nao repetiveis para avancar.';
     END IF;
 
     IF v_data_conclusao IS NOT NULL OR v_encerrado = TRUE THEN
@@ -1546,7 +1566,6 @@ BEGIN
     DECLARE v_data_conclusao DATE;
     DECLARE v_encerrado BOOLEAN;
     DECLARE v_is_agendavel BOOLEAN;
-    DECLARE v_is_repetivel BOOLEAN;
     DECLARE v_disponivel BOOLEAN;
 
     DECLARE v_id_status_pendente INT DEFAULT 1;
@@ -1577,16 +1596,14 @@ BEGIN
         jd.id_doadora,
         jd.data_conclusao,
         jd.encerrado,
-        etapa.is_agendavel,
-        etapa.is_repetivel
+        etapa.is_agendavel
     INTO
         v_id_cadastro_horario,
         v_id_status_atual,
         v_id_doadora_agendamento,
         v_data_conclusao,
         v_encerrado,
-        v_is_agendavel,
-        v_is_repetivel
+        v_is_agendavel
     FROM tbl_agendamento AS ag
     INNER JOIN tbl_jornada_doacao AS jd
         ON jd.id = ag.id_jornada_doacao
@@ -1612,9 +1629,9 @@ BEGIN
             SET MESSAGE_TEXT = 'Erro: so e possivel alterar agendamentos pendentes.';
         END IF;
 
-        IF v_is_agendavel = FALSE OR v_is_repetivel = TRUE THEN
+        IF v_is_agendavel = FALSE THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Erro: a etapa agendada precisa ser agendavel e nao repetivel para avancar.';
+            SET MESSAGE_TEXT = 'Erro: a etapa agendada nao permite agendamento.';
         END IF;
 
         IF v_data_conclusao IS NOT NULL OR v_encerrado = TRUE THEN
@@ -1783,7 +1800,7 @@ BEGIN
                         FROM tbl_jornada_doacao jd
                         WHERE jd.id_doadora = dj.id_doadora
                           AND jd.id_jornada = dj.id_jornada
-                          AND jd.encerrado  = FALSE
+                          AND jd.id_execucao = dj.id_execucao
                     ),
 
                     # NUMERO DE ETAPAS TOTAL DA JORNADA
@@ -1798,6 +1815,7 @@ BEGIN
                         SELECT JSON_ARRAYAGG(
                             JSON_OBJECT(
                                 'id_jornada_doacao', jd.id,
+                                'id_execucao',       jd.id_execucao,
                                 'id_etapa',          e.id,
                                 'titulo',            e.titulo,
                                 'ordem',             e.ordem,
@@ -1840,7 +1858,7 @@ BEGIN
                         JOIN tbl_etapa e ON e.id = jd.id_etapa
                         WHERE jd.id_doadora = dj.id_doadora
                           AND jd.id_jornada = dj.id_jornada
-                          AND jd.encerrado  = FALSE
+                          AND jd.id_execucao = dj.id_execucao
                     ), JSON_ARRAY()),
 
                     # ETAPAS QUE FALTAM (da jornada, sem registro da doadora)
@@ -1862,7 +1880,7 @@ BEGIN
                               FROM tbl_jornada_doacao jx
                               WHERE jx.id_doadora = dj.id_doadora
                                 AND jx.id_etapa   = ef.id
-                                AND jx.encerrado  = FALSE
+                                AND jx.id_execucao = dj.id_execucao
                           )
                     ), JSON_ARRAY())
                 )
@@ -1870,10 +1888,17 @@ BEGIN
         ), JSON_ARRAY()) AS doadoras
 
     FROM (
-        SELECT DISTINCT id_doadora, id_jornada
-        FROM tbl_jornada_doacao
-        WHERE id_instituicao = p_id_instituicao
-          AND encerrado = FALSE
+        SELECT DISTINCT atual.id_doadora, atual.id_jornada, atual.id_execucao
+        FROM tbl_jornada_doacao AS atual
+        WHERE atual.id_instituicao = p_id_instituicao
+          AND atual.encerrado = FALSE
+          AND atual.id_execucao = (
+              SELECT MAX(mais_recente.id_execucao)
+              FROM tbl_jornada_doacao AS mais_recente
+              WHERE mais_recente.id_doadora = atual.id_doadora
+                AND mais_recente.id_jornada = atual.id_jornada
+                AND mais_recente.id_instituicao = atual.id_instituicao
+          )
     ) dj
     JOIN tbl_doadora d   ON d.id  = dj.id_doadora
     JOIN tbl_jornada j   ON j.id  = dj.id_jornada

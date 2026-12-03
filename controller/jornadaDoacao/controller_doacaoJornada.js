@@ -396,11 +396,61 @@ const cancelarJornadaDoacao = async function (id, dados, contentType) {
     }
 }
 
+const finalizarExecucaoJornada = async function (idDoadora, dados, contentType) {
+    let customMessage = JSON.parse(JSON.stringify(configMessages))
+
+    try {
+        idDoadora = Number(idDoadora)
+        if (!Number.isInteger(idDoadora) || idDoadora <= 0) {
+            customMessage.ERROR_BAD_REQUEST.field = "[ID_DOADORA] INVÁLIDO"
+            return customMessage.ERROR_BAD_REQUEST
+        }
+        if (!String(contentType).toUpperCase().includes("APPLICATION/JSON")) {
+            return customMessage.ERROR_CONTENT_TYPE
+        }
+        if (
+            !dados ||
+            !Number.isInteger(dados.id_jornada) || dados.id_jornada <= 0 ||
+            !Number.isInteger(dados.id_instituicao) || dados.id_instituicao <= 0
+        ) {
+            customMessage.ERROR_BAD_REQUEST.field =
+                "[JORNADA/INSTITUIÇÃO] INVÁLIDAS (informe IDs inteiros positivos)"
+            return customMessage.ERROR_BAD_REQUEST
+        }
+
+        const result = await EtapaDoadoraDAO.finalizarExecucaoJornada(
+            idDoadora,
+            dados.id_jornada,
+            dados.id_instituicao
+        )
+
+        if (!result) return customMessage.ERROR_INTERNAL_SERVER_MODEL
+        if (["doadora_nao_encontrada", "jornada_nao_encontrada", "execucao_nao_encontrada"].includes(result.status)) {
+            return customMessage.ERROR_NOT_FOUND
+        }
+        if (result.status === "etapas_pendentes") {
+            customMessage.ERROR_CONFLICT.field =
+                "[JORNADA] AINDA EXISTEM ETAPAS OBRIGATÓRIAS OU VÍNCULOS PENDENTES"
+            return customMessage.ERROR_CONFLICT
+        }
+
+        customMessage.DEFAULT_MESSAGE.status = customMessage.SUCCESS_UPDATE_ITEM.status
+        customMessage.DEFAULT_MESSAGE.status_code = customMessage.SUCCESS_UPDATE_ITEM.status_code
+        customMessage.DEFAULT_MESSAGE.message = "Execução da jornada encerrada; histórico preservado."
+        customMessage.DEFAULT_MESSAGE.response = result
+        return customMessage.DEFAULT_MESSAGE
+    } catch (error) {
+        console.error(error)
+        return customMessage.ERROR_INTERNAL_SERVER_CONTROLLER
+    }
+}
+
 module.exports = {
     vincularEtapaDoadora,
     atualizarDataConclusao,
     definirQuantidadeCiclos,
     cancelarJornadaDoacao,
     concluirCiclo,
-    listarJornadasAtivasPorDoadora
+    listarJornadasAtivasPorDoadora,
+    finalizarExecucaoJornada
 }

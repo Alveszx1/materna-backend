@@ -265,6 +265,7 @@ create table tbl_etapa(
 create table tbl_jornada_doacao(
 	id 			            int                     not null primary key auto_increment,
     ciclo                   int                     not null,
+    id_execucao             int                     not null default 1,
 
     data_conclusao          date,
     encerrado               boolean                 not null default false,

@@ -353,7 +353,6 @@ BEGIN
     DECLARE v_data_conclusao DATE;
     DECLARE v_encerrado BOOLEAN;
     DECLARE v_is_agendavel BOOLEAN;
-    DECLARE v_is_repetivel BOOLEAN;
     DECLARE v_disponivel BOOLEAN;
 
     DECLARE v_id_status_pendente INT DEFAULT 1;
@@ -384,16 +383,14 @@ BEGIN
         jd.id_doadora,
         jd.data_conclusao,
         jd.encerrado,
-        etapa.is_agendavel,
-        etapa.is_repetivel
+        etapa.is_agendavel
     INTO
         v_id_cadastro_horario,
         v_id_status_atual,
         v_id_doadora_agendamento,
         v_data_conclusao,
         v_encerrado,
-        v_is_agendavel,
-        v_is_repetivel
+        v_is_agendavel
     FROM tbl_agendamento AS ag
     INNER JOIN tbl_jornada_doacao AS jd
         ON jd.id = ag.id_jornada_doacao
@@ -419,9 +416,9 @@ BEGIN
             SET MESSAGE_TEXT = 'Erro: so e possivel alterar agendamentos pendentes.';
         END IF;
 
-        IF v_is_agendavel = FALSE OR v_is_repetivel = TRUE THEN
+        IF v_is_agendavel = FALSE THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Erro: a etapa agendada precisa ser agendavel e nao repetivel para avancar.';
+            SET MESSAGE_TEXT = 'Erro: a etapa agendada nao permite agendamento.';
         END IF;
 
         IF v_data_conclusao IS NOT NULL OR v_encerrado = TRUE THEN
