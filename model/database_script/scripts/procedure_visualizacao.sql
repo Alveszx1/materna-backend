@@ -1,3 +1,5 @@
+DROP PROCEDURE IF EXISTS procdoadorainstituicao;
+
 DELIMITER $$
 
 CREATE PROCEDURE procdoadorainstituicao (
@@ -74,10 +76,14 @@ BEGIN
                                         JSON_OBJECT(
                                             'id',            dd.id,
                                             'documento',     dd.documento,
-                                            'motivo_recusa', dd.motivo_recusa
+                                            'motivo_recusa', dd.motivo_recusa,
+                                            'id_status_documento', dd.id_status_documento,
+                                            'status',        status_documento.status
                                         )
                                     )
                                     FROM tbl_documento_doadora dd
+                                    INNER JOIN tbl_status_documento_doadora AS status_documento
+                                        ON status_documento.id = dd.id_status_documento
                                     WHERE dd.id_jornada_doacao = jd.id
                                 ), JSON_ARRAY()),
 

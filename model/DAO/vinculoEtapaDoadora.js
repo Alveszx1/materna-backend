@@ -12,7 +12,6 @@ const knexConection = knex(knexDatabaseConfig.development);
 const insertVinculoEtapaDoadora = async function (vinculo) {
     try {
         return await knexConection.transaction(async trx => {
-
             await trx.raw(
                 "CALL procvincularetapadoadora(?, ?, ?, ?, @id)",
                 [
@@ -26,14 +25,6 @@ const insertVinculoEtapaDoadora = async function (vinculo) {
             const [rows] = await trx.raw(
                 "SELECT @id AS id_jornada_doacao"
             )
-
-            await trx.raw(`
-                UPDATE tbl_jornada_doacao AS jd
-                INNER JOIN tbl_etapa AS etapa ON etapa.id = jd.id_etapa
-                SET jd.ciclo = 0
-                WHERE jd.id = ?
-                  AND etapa.is_repetivel = TRUE
-            `, [rows[0].id_jornada_doacao])
 
             return {
                 id_jornada_doacao: rows[0].id_jornada_doacao
@@ -53,26 +44,125 @@ const insertVinculoEtapaDoadora = async function (vinculo) {
 
 const updateDataConclusaoJornadaDoacao = async function (id, dataConclusao) {
     try {
-        const [vinculos] = await knexConection.raw(`
-            SELECT etapa.is_repetivel
-            FROM tbl_jornada_doacao AS jd
-            INNER JOIN tbl_etapa AS etapa ON etapa.id = jd.id_etapa
-            WHERE jd.id = ?
-        `, [id])
+        return await knexConection.transaction(async trx => {
+            const [vinculos] = await trx.raw(`
+                SELECT
+                    jd.id,
+                    jd.id_doadora,
+                    jd.id_jornada,
+                    jd.id_instituicao,
+                    jd.id_etapa,
+                    jd.data_conclusao,
+                    jd.encerrado,
+                    etapa.ordem,
+                    etapa.is_repetivel,
+                    etapa.is_agendavel,
+                    etapa.is_solicita_arquivo
+                FROM tbl_jornada_doacao AS jd
+                INNER JOIN tbl_etapa AS etapa ON etapa.id = jd.id_etapa
+                WHERE jd.id = ?
+                FOR UPDATE
+            `, [id])
 
-        if (vinculos.length === 0) {
-            return { status: "nao_encontrado" }
-        }
-        if (Number(vinculos[0].is_repetivel) === 1) {
-            return { status: "etapa_repetivel" }
-        }
+            if (vinculos.length === 0) {
+                return { status: "nao_encontrado" }
+            }
 
-        await knexConection.raw(`
-            UPDATE tbl_jornada_doacao
-            SET data_conclusao = ?
-            WHERE id = ?
-        `, [dataConclusao, id])
-        return { status: "sucesso" }
+            const vinculo = vinculos[0]
+            if (Number(vinculo.is_repetivel) === 1) {
+                return { status: "etapa_repetivel" }
+            }
+            if (Number(vinculo.encerrado) === 1) {
+                return { status: "etapa_encerrada" }
+            }
+            if (dataConclusao === null) {
+                await trx.raw(
+                    "UPDATE tbl_jornada_doacao SET data_conclusao = NULL WHERE id = ?",
+                    [id]
+                )
+                return { status: "sucesso" }
+            }
+            if (vinculo.data_conclusao !== null) {
+                return { status: "sucesso" }
+            }
+
+            const [etapasAnteriores] = await trx.raw(`
+                SELECT COUNT(*) AS pendentes
+                FROM tbl_etapa AS anterior
+                WHERE anterior.id_jornada = ?
+                  AND (
+                    anterior.ordem < ?
+                    OR (anterior.ordem = ? AND anterior.id < ?)
+                  )
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM tbl_jornada_doacao AS vinculo_anterior
+                    WHERE vinculo_anterior.id_doadora = ?
+                      AND vinculo_anterior.id_jornada = ?
+                      AND vinculo_anterior.id_instituicao = ?
+                      AND vinculo_anterior.id_etapa = anterior.id
+                      AND (
+                        (anterior.is_repetivel = TRUE AND vinculo_anterior.encerrado = TRUE)
+                        OR (
+                            anterior.is_repetivel = FALSE
+                            AND vinculo_anterior.data_conclusao IS NOT NULL
+                            AND vinculo_anterior.encerrado = FALSE
+                        )
+                      )
+                  )
+            `, [
+                vinculo.id_jornada,
+                vinculo.ordem,
+                vinculo.ordem,
+                vinculo.id_etapa,
+                vinculo.id_doadora,
+                vinculo.id_jornada,
+                vinculo.id_instituicao
+            ])
+
+            if (Number(etapasAnteriores[0].pendentes) > 0) {
+                return { status: "etapa_anterior_pendente" }
+            }
+
+            if (Number(vinculo.is_solicita_arquivo) === 1) {
+                const [documentos] = await trx.raw(`
+                    SELECT 1
+                    FROM tbl_documento_doadora
+                    WHERE id_jornada_doacao = ?
+                      AND id_doadora = ?
+                      AND id_status_documento = 2
+                    LIMIT 1
+                `, [id, vinculo.id_doadora])
+
+                if (documentos.length === 0) {
+                    return { status: "documento_nao_aceito" }
+                }
+            }
+
+            if (Number(vinculo.is_agendavel) === 1) {
+                const [agendamentos] = await trx.raw(`
+                    SELECT 1
+                    FROM tbl_agendamento AS agendamento
+                    INNER JOIN tbl_status_agendamento AS status
+                        ON status.id = agendamento.id_status_agendamento
+                    WHERE agendamento.id_jornada_doacao = ?
+                      AND LOWER(status.status) = 'aceito'
+                    LIMIT 1
+                `, [id])
+
+                if (agendamentos.length === 0) {
+                    return { status: "agendamento_nao_aceito" }
+                }
+            }
+
+            await trx.raw(`
+                UPDATE tbl_jornada_doacao
+                SET data_conclusao = ?
+                WHERE id = ? AND data_conclusao IS NULL AND encerrado = FALSE
+            `, [dataConclusao, id])
+
+            return { status: "sucesso" }
+        })
     } catch (error) {
         console.error('Erro ao atualizar data de conclusão da jornada de doação:', error)
         return false
@@ -93,7 +183,7 @@ const definirQuantidadeCiclosJornadaDoacao = async function (id, quantidadeCiclo
             if (vinculos.length === 0) {
                 return { status: "nao_encontrado" }
             }
-            if (!vinculos[0].is_repetivel) {
+            if (Number(vinculos[0].is_repetivel) !== 1) {
                 return { status: "etapa_nao_repetivel" }
             }
             if (vinculos[0].data_conclusao !== null || vinculos[0].encerrado) {
@@ -114,37 +204,93 @@ const definirQuantidadeCiclosJornadaDoacao = async function (id, quantidadeCiclo
     }
 }
 
-const concluirCicloJornadaDoacao = async function (id) {
+const concluirCicloJornadaDoacao = async function (id, cicloEsperado) {
     try {
-        const [vinculos] = await knexConection.raw(`
-            SELECT jd.ciclo, jd.encerrado, etapa.is_repetivel
-            FROM tbl_jornada_doacao AS jd
-            INNER JOIN tbl_etapa AS etapa ON etapa.id = jd.id_etapa
-            WHERE jd.id = ?
-        `, [id])
+        return await knexConection.transaction(async trx => {
+            const [vinculos] = await trx.raw(`
+                SELECT
+                    jd.ciclo,
+                    jd.encerrado,
+                    jd.id_doadora,
+                    jd.id_jornada,
+                    jd.id_instituicao,
+                    jd.id_etapa,
+                    etapa.ordem,
+                    etapa.is_repetivel
+                FROM tbl_jornada_doacao AS jd
+                INNER JOIN tbl_etapa AS etapa ON etapa.id = jd.id_etapa
+                WHERE jd.id = ?
+                FOR UPDATE
+            `, [id])
 
-        if (vinculos.length === 0) return { status: "nao_encontrado" }
-        if (!vinculos[0].is_repetivel) return { status: "etapa_nao_repetivel" }
-        if (vinculos[0].encerrado || Number(vinculos[0].ciclo) < 1) {
-            return { status: "sem_ciclos" }
-        }
+            if (vinculos.length === 0) return { status: "nao_encontrado" }
+            if (Number(vinculos[0].is_repetivel) !== 1) return { status: "etapa_nao_repetivel" }
+            if (Number(vinculos[0].encerrado) === 1 || Number(vinculos[0].ciclo) < 1) {
+                return { status: "sem_ciclos" }
+            }
+            if (Number(vinculos[0].ciclo) !== cicloEsperado) {
+                return {
+                    status: "ciclo_alterado",
+                    ciclo: Number(vinculos[0].ciclo)
+                }
+            }
 
-        const [atualizacao] = await knexConection.raw(`
-            UPDATE tbl_jornada_doacao
-            SET encerrado = (ciclo = 1),
-                ciclo = ciclo - 1,
-                data_conclusao = CURRENT_DATE
-            WHERE id = ? AND ciclo > 0 AND encerrado = FALSE
-        `, [id])
+            const vinculo = vinculos[0]
+            const [etapasAnteriores] = await trx.raw(`
+                SELECT COUNT(*) AS pendentes
+                FROM tbl_etapa AS anterior
+                WHERE anterior.id_jornada = ?
+                  AND (
+                    anterior.ordem < ?
+                    OR (anterior.ordem = ? AND anterior.id < ?)
+                  )
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM tbl_jornada_doacao AS vinculo_anterior
+                    WHERE vinculo_anterior.id_doadora = ?
+                      AND vinculo_anterior.id_jornada = ?
+                      AND vinculo_anterior.id_instituicao = ?
+                      AND vinculo_anterior.id_etapa = anterior.id
+                      AND (
+                        (anterior.is_repetivel = TRUE AND vinculo_anterior.encerrado = TRUE)
+                        OR (
+                            anterior.is_repetivel = FALSE
+                            AND vinculo_anterior.data_conclusao IS NOT NULL
+                            AND vinculo_anterior.encerrado = FALSE
+                        )
+                      )
+                  )
+            `, [
+                vinculo.id_jornada,
+                vinculo.ordem,
+                vinculo.ordem,
+                vinculo.id_etapa,
+                vinculo.id_doadora,
+                vinculo.id_jornada,
+                vinculo.id_instituicao
+            ])
 
-        if (atualizacao.affectedRows === 0) return { status: "sem_ciclos" }
+            if (Number(etapasAnteriores[0].pendentes) > 0) {
+                return { status: "etapa_anterior_pendente" }
+            }
 
-        return {
-            status: "sucesso",
-            id_jornada_doacao: id,
-            ciclo: Number(vinculos[0].ciclo) - 1,
-            encerrado: Number(vinculos[0].ciclo) === 1
-        }
+            const [atualizacao] = await trx.raw(`
+                UPDATE tbl_jornada_doacao
+                SET encerrado = (ciclo = 1),
+                    ciclo = ciclo - 1,
+                    data_conclusao = CURRENT_DATE
+                WHERE id = ? AND ciclo = ? AND ciclo > 0 AND encerrado = FALSE
+            `, [id, cicloEsperado])
+
+            if (atualizacao.affectedRows === 0) return { status: "sem_ciclos" }
+
+            return {
+                status: "sucesso",
+                id_jornada_doacao: id,
+                ciclo: Number(vinculos[0].ciclo) - 1,
+                encerrado: Number(vinculos[0].ciclo) === 1
+            }
+        })
     } catch (error) {
         console.error("Erro ao concluir ciclo da jornada de doação:", error)
         return false
