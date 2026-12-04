@@ -359,7 +359,7 @@ VALUES
     'Escolha uma data e um horário para a coleta de leite humano.',
     2,
     NULL,
-    TRUE,  -- is_repetivel
+    FALSE, -- is_repetivel: o aceite libera a próxima etapa
     TRUE,  -- is_agendavel
     TRUE,
     FALSE,
