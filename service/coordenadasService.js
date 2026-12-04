@@ -7,45 +7,32 @@ const definirLatitudeLongitudePorCEP = async function (cep) {
             return false;
         }
 
-        // Consulta ViaCEP
         const respostaCEP = await fetch(
-            `https://viacep.com.br/ws/${cepLimpo}/json/`
+            `https://cep.awesomeapi.com.br/json/${cepLimpo}`
         );
 
-        const dadosCEP = await respostaCEP.json();
-
-        if (!respostaCEP.ok || dadosCEP.erro) {
-            console.log("Erro na consulta ViaCEP.");
+        if (!respostaCEP.ok) {
+            console.log(`Erro na consulta AwesomeAPI: HTTP ${respostaCEP.status}.`);
             return false;
         }
 
-        const endereco = [
-            dadosCEP.logradouro,
-            dadosCEP.bairro,
-            dadosCEP.localidade,
-            dadosCEP.uf,
-            "Brasil"
-        ].filter(Boolean).join(", ");
+        const dadosCEP = await respostaCEP.json();
+        const latitude = Number(dadosCEP.lat);
+        const longitude = Number(dadosCEP.lng);
 
-        // Consulta Nominatim
-        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(endereco)}`;
-
-        const respostaGeo = await fetch(url, {
-            headers: {
-                "User-Agent": "Materna/1.0 (aplicacao institucional)"
-            }
-        });
-
-        const dadosGeo = await respostaGeo.json();
-
-        if (!respostaGeo.ok || !dadosGeo.length) {
-            console.log("Não foi possível localizar as coordenadas.");
+        if (
+            dadosCEP.lat == null ||
+            dadosCEP.lng == null ||
+            !Number.isFinite(latitude) ||
+            !Number.isFinite(longitude)
+        ) {
+            console.log("A AwesomeAPI não retornou coordenadas para o CEP informado.");
             return false;
         }
 
         return {
-            latitude: Number(dadosGeo[0].lat),
-            longitude: Number(dadosGeo[0].lon)
+            latitude,
+            longitude
         };
 
     } catch (error) {
